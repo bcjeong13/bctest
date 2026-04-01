@@ -1,0 +1,23 @@
+# API Keys & Secrets
+.env
+.env.local
+.env.production
+
+# Temp files
+cf_output*.txt
+onedrive_stock.xlsx
+
+# Node
+node_modules/
+
+# OS
+Thumbs.db
+desktop.ini
+.DS_Store
+
+# Large original images (thumbnails are in product_thumbs/)
+product_images/
+
+# Python
+__pycache__/
+*.pyc

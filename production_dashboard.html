@@ -1,0 +1,1159 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>3월 주간생산계획 대시보드</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body { font-family: 'Segoe UI', '맑은 고딕', sans-serif; background: #f0f2f5; color: #333; }
+.header { background: linear-gradient(135deg, #1a237e, #283593); color: white; padding: 20px 30px; display: flex; justify-content: space-between; align-items: center; }
+.header h1 { font-size: 24px; font-weight: 600; }
+.header .date-info { font-size: 14px; opacity: 0.8; }
+.container { max-width: 1600px; margin: 0 auto; padding: 20px; }
+.stats-row { display: grid; grid-template-columns: repeat(5, 1fr); gap: 15px; margin-bottom: 20px; }
+.stat-card { background: white; border-radius: 12px; padding: 20px; box-shadow: 0 2px 8px rgba(0,0,0,0.08); }
+.stat-card .label { font-size: 12px; color: #666; margin-bottom: 5px; text-transform: uppercase; letter-spacing: 0.5px; }
+.stat-card .value { font-size: 28px; font-weight: 700; }
+.stat-card .sub { font-size: 11px; color: #999; margin-top: 4px; }
+.stat-card.blue .value { color: #1565c0; }
+.stat-card.green .value { color: #2e7d32; }
+.stat-card.orange .value { color: #e65100; }
+.stat-card.red .value { color: #c62828; }
+.stat-card.purple .value { color: #6a1b9a; }
+
+.main-grid { display: grid; grid-template-columns: 280px 1fr; gap: 20px; }
+.calendar-panel { background: white; border-radius: 12px; padding: 20px; box-shadow: 0 2px 8px rgba(0,0,0,0.08); height: fit-content; position: sticky; top: 20px; }
+.calendar-panel h3 { margin-bottom: 15px; font-size: 16px; color: #1a237e; }
+.cal-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+.cal-header button { background: none; border: none; cursor: pointer; font-size: 18px; color: #1a237e; padding: 5px 10px; border-radius: 4px; }
+.cal-header button:hover { background: #e8eaf6; }
+.cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; text-align: center; }
+.cal-day-name { font-size: 11px; color: #999; padding: 5px 0; font-weight: 600; }
+.cal-day { padding: 8px 4px; font-size: 13px; border-radius: 6px; cursor: pointer; position: relative; transition: all 0.15s; }
+.cal-day:hover { background: #e8eaf6; }
+.cal-day.empty { cursor: default; }
+.cal-day.empty:hover { background: none; }
+.cal-day.today { background: #e3f2fd; font-weight: 700; }
+.cal-day.selected { background: #1a237e; color: white; font-weight: 700; }
+.cal-day.has-production::after { content: ''; position: absolute; bottom: 3px; left: 50%; transform: translateX(-50%); width: 5px; height: 5px; background: #e65100; border-radius: 50%; }
+.cal-day.selected.has-production::after { background: #ffab40; }
+.cal-day.sunday { color: #c62828; }
+.cal-day.saturday { color: #1565c0; }
+
+.content-panel { display: flex; flex-direction: column; gap: 20px; }
+.panel { background: white; border-radius: 12px; padding: 20px; box-shadow: 0 2px 8px rgba(0,0,0,0.08); }
+.panel h3 { margin-bottom: 15px; font-size: 16px; color: #1a237e; display: flex; align-items: center; gap: 8px; }
+.chart-container { position: relative; height: 350px; }
+
+.filter-bar { display: flex; gap: 10px; margin-bottom: 15px; flex-wrap: wrap; }
+.filter-bar select, .filter-bar input { padding: 8px 12px; border: 1px solid #ddd; border-radius: 8px; font-size: 13px; outline: none; }
+.filter-bar select:focus, .filter-bar input:focus { border-color: #1a237e; }
+
+.production-table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 13px; }
+.production-table th { background: #f5f5f5; padding: 10px 12px; text-align: left; font-weight: 600; color: #555; border-bottom: 2px solid #e0e0e0; position: sticky; top: 0; }
+.production-table td { padding: 8px 12px; border-bottom: 1px solid #f0f0f0; }
+.production-table tr:hover td { background: #f8f9ff; }
+.production-table .qty { text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
+.badge { display: inline-block; padding: 2px 8px; border-radius: 10px; font-size: 11px; font-weight: 600; }
+.badge.need { background: #ffebee; color: #c62828; }
+.badge.ok { background: #e8f5e9; color: #2e7d32; }
+
+.order-section { margin-top: 20px; }
+.order-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 15px; }
+.btn { padding: 8px 20px; border: none; border-radius: 8px; cursor: pointer; font-size: 13px; font-weight: 600; transition: all 0.15s; }
+.btn-primary { background: #1a237e; color: white; }
+.btn-primary:hover { background: #283593; }
+.btn-success { background: #2e7d32; color: white; }
+.btn-success:hover { background: #388e3c; }
+.btn-outline { background: white; color: #1a237e; border: 1px solid #1a237e; }
+.btn-outline:hover { background: #e8eaf6; }
+
+.order-preview { border: 2px solid #e0e0e0; border-radius: 12px; padding: 25px; background: #fafafa; }
+.order-preview h2 { text-align: center; font-size: 20px; margin-bottom: 5px; color: #1a237e; }
+.order-preview .order-meta { text-align: center; color: #666; font-size: 13px; margin-bottom: 20px; padding-bottom: 15px; border-bottom: 2px solid #1a237e; }
+.order-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.order-table th { background: #e8eaf6; padding: 8px 10px; text-align: center; border: 1px solid #c5cae9; font-weight: 600; color: #1a237e; }
+.order-table td { padding: 6px 10px; border: 1px solid #e0e0e0; }
+.order-table td.num { text-align: right; font-variant-numeric: tabular-nums; }
+.order-table tr:nth-child(even) { background: #f5f7ff; }
+.order-table tfoot td { background: #e8eaf6; font-weight: 700; }
+
+.tab-bar { display: flex; gap: 5px; margin-bottom: 15px; border-bottom: 2px solid #e0e0e0; }
+.tab { padding: 10px 20px; cursor: pointer; font-size: 13px; font-weight: 600; color: #666; border-bottom: 2px solid transparent; margin-bottom: -2px; transition: all 0.15s; }
+.tab:hover { color: #1a237e; }
+.tab.active { color: #1a237e; border-bottom-color: #1a237e; }
+
+.no-data { text-align: center; padding: 40px; color: #999; font-size: 14px; }
+.scroll-table { max-height: 500px; overflow-y: auto; }
+
+@media print {
+  .header, .stats-row, .calendar-panel, .filter-bar, .tab-bar, .btn, .chart-container { display: none !important; }
+  .main-grid { grid-template-columns: 1fr; }
+  .order-preview { border: 1px solid #333; }
+}
+</style>
+</head>
+<body>
+
+<div class="header">
+  <div>
+    <h1>3월 주간생산계획 대시보드</h1>
+    <div class="date-info">생산관리 시스템 | 2026년 3월</div>
+  </div>
+  <div style="display:flex;gap:10px;">
+    <button class="btn btn-outline" style="color:white;border-color:rgba(255,255,255,0.5)" onclick="window.print()">인쇄</button>
+  </div>
+</div>
+
+<div class="container">
+  <div class="stats-row" id="statsRow"></div>
+
+  <div class="main-grid">
+    <div class="calendar-panel">
+      <h3>날짜 선택</h3>
+      <div class="cal-header">
+        <button onclick="changeMonth(-1)">&lt;</button>
+        <strong id="calTitle">2026년 3월</strong>
+        <button onclick="changeMonth(1)">&gt;</button>
+      </div>
+      <div class="cal-grid" id="calGrid"></div>
+      <div style="margin-top:15px; font-size:11px; color:#666;">
+        <span style="display:inline-block;width:8px;height:8px;background:#e65100;border-radius:50;margin-right:4px;vertical-align:middle;border-radius:50%"></span> 생산 예정일
+      </div>
+      <div id="selectedDateInfo" style="margin-top:15px; padding:10px; background:#f5f5f5; border-radius:8px; font-size:12px; display:none;"></div>
+    </div>
+
+    <div class="content-panel">
+      <div class="tab-bar">
+        <div class="tab active" data-tab="overview" onclick="switchTab('overview')">생산현황 개요</div>
+        <div class="tab" data-tab="daily" onclick="switchTab('daily')">일별 생산계획</div>
+        <div class="tab" data-tab="order" onclick="switchTab('order')">생산지시서</div>
+        <div class="tab" data-tab="summary" onclick="switchTab('summary')">생산지시서_요약</div>
+        <div class="tab" data-tab="inventory" onclick="switchTab('inventory')">재고현황</div>
+      </div>
+
+      <!-- Overview Tab -->
+      <div id="tab-overview">
+        <div class="panel">
+          <h3>카테고리별 생산 현황</h3>
+          <div class="chart-container"><canvas id="categoryChart"></canvas></div>
+        </div>
+        <div class="panel" style="margin-top:20px;">
+          <h3>일별 생산량 추이 (3월)</h3>
+          <div class="chart-container"><canvas id="dailyChart"></canvas></div>
+        </div>
+        <div class="panel" style="margin-top:20px;">
+          <h3>품목별 월간 생산 계획</h3>
+          <div class="chart-container" style="height:450px;"><canvas id="productChart"></canvas></div>
+        </div>
+      </div>
+
+      <!-- Daily Tab -->
+      <div id="tab-daily" style="display:none;">
+        <div class="panel">
+          <div class="filter-bar">
+            <select id="filterMonth" onchange="onMonthDayChange()" style="width:80px;">
+              <option value="">월</option>
+              <option value="2">2월</option>
+              <option value="3" selected>3월</option>
+            </select>
+            <select id="filterDay" onchange="onMonthDayChange()" style="width:80px;">
+              <option value="">일</option>
+            </select>
+            <select id="filterCategory">
+              <option value="">전체 카테고리</option>
+            </select>
+            <select id="filterDept">
+              <option value="">전체 부서</option>
+            </select>
+            <input type="text" id="filterSearch" placeholder="품번/품명 검색..." onkeydown="if(event.key==='Enter')renderDailyTable()">
+            <button class="btn btn-primary" onclick="renderDailyTable()">검색</button>
+            <button class="btn btn-outline" onclick="resetDailyFilter()">초기화</button>
+          </div>
+          <h3 id="dailyTitle">날짜를 선택하세요</h3>
+          <div class="scroll-table">
+            <table class="production-table" id="dailyTable">
+              <thead>
+                <tr>
+                  <th>부서</th><th>카테고리</th><th>품번</th><th>품명</th><th>박스종류</th><th style="text-align:right">입수량</th><th style="text-align:right">생산수량</th><th style="text-align:right">박스수</th><th>재고상태</th>
+                </tr>
+              </thead>
+              <tbody id="dailyBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- Order Tab -->
+      <div id="tab-order" style="display:none;">
+        <div class="panel">
+          <div class="filter-bar">
+            <select id="orderMonth" onchange="onOrderMonthDayChange()" style="width:80px;">
+              <option value="">월</option>
+              <option value="2">2월</option>
+              <option value="3" selected>3월</option>
+            </select>
+            <select id="orderDay" onchange="onOrderMonthDayChange()" style="width:80px;">
+              <option value="">일</option>
+            </select>
+            <select id="orderCategory">
+              <option value="">전체 카테고리</option>
+            </select>
+            <input type="text" id="orderSearch" placeholder="품번 검색..." onkeydown="if(event.key==='Enter')renderOrderPreview()">
+            <button class="btn btn-primary" onclick="renderOrderPreview()">검색</button>
+            <button class="btn btn-outline" onclick="resetOrderFilter()">초기화</button>
+          </div>
+          <div class="order-header" style="margin-top:10px;">
+            <h3 style="margin-bottom:0">생산지시서 미리보기</h3>
+            <div style="display:flex;gap:10px;">
+              <button class="btn btn-success" onclick="downloadOrderExcel()">Excel 다운로드</button>
+              <button class="btn btn-primary" onclick="window.print()">인쇄</button>
+            </div>
+          </div>
+          <div id="orderContent">
+            <div class="no-data">월/일을 선택하면 해당 일자의 생산지시서가 생성됩니다.</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Summary Tab -->
+      <div id="tab-summary" style="display:none;">
+        <div class="panel">
+          <div class="filter-bar">
+            <select id="summaryMonth" onchange="onSummaryMonthDayChange()" style="width:80px;">
+              <option value="">월</option>
+              <option value="2">2월</option>
+              <option value="3" selected>3월</option>
+            </select>
+            <select id="summaryDay" onchange="onSummaryMonthDayChange()" style="width:80px;">
+              <option value="">일</option>
+            </select>
+            <input type="text" id="summarySearch" placeholder="품번/품명 검색..." onkeydown="if(event.key==='Enter')renderSummaryTable()">
+            <button class="btn btn-primary" onclick="renderSummaryTable()">검색</button>
+            <button class="btn btn-outline" onclick="resetSummaryFilter()">초기화</button>
+            <button class="btn btn-success" onclick="downloadSummaryExcel()" style="margin-left:auto;">Excel 다운로드</button>
+          </div>
+          <h3 id="summaryTitle">생산지시서 요약 - 날짜를 선택하세요</h3>
+          <div class="scroll-table">
+            <table class="production-table" id="summaryTable">
+              <thead>
+                <tr>
+                  <th style="width:80px;">제품이미지</th><th>부서</th><th>품번</th><th>품명</th><th style="text-align:right">입수량</th><th style="text-align:right">파렛트적재량</th><th style="text-align:right">생산수량</th><th style="text-align:right">박스수</th><th style="text-align:right">파렛트수</th>
+                </tr>
+              </thead>
+              <tbody id="summaryBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- Inventory Tab -->
+      <div id="tab-inventory" style="display:none;">
+        <div class="panel">
+          <div class="filter-bar">
+            <select id="invType" onchange="renderInventoryTable()">
+              <option value="">전체 구분</option>
+              <option value="완제품">완제품 (G)</option>
+              <option value="원자재">원자재 (A)</option>
+              <option value="반제품">반제품 (E)</option>
+              <option value="부자재">부자재 (B)</option>
+              <option value="물류박스">물류박스 (C)</option>
+              <option value="기타">기타 (X 등)</option>
+            </select>
+            <select id="invFilter" onchange="renderInventoryTable()">
+              <option value="">전체 상태</option>
+              <option value="생산필요">생산필요</option>
+              <option value="재고보유">재고보유</option>
+            </select>
+            <input type="text" id="invSearch" placeholder="품번/품명 검색..." onkeydown="if(event.key==='Enter')renderInventoryTable()">
+            <button class="btn btn-primary" onclick="renderInventoryTable()">검색</button>
+            <button class="btn btn-outline" onclick="resetInvFilter()">초기화</button>
+          </div>
+          <h3>전체 재고 현황</h3>
+          <div class="scroll-table">
+            <table class="production-table" id="invTable">
+              <thead>
+                <tr>
+                  <th>구분</th><th>품번</th><th>품명</th><th style="text-align:right">자사재고</th><th style="text-align:right">송림</th><th style="text-align:right">로켓배송</th><th style="text-align:right">프레시</th><th style="text-align:right">택배</th><th style="text-align:right">총재고</th><th>상태</th><th style="text-align:right">생산예정</th>
+                </tr>
+              </thead>
+              <tbody id="invBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+let DATA = null;
+let selectedDate = null;
+let currentMonth = 2; // 0-indexed, March = 2
+let currentYear = 2026;
+let charts = {};
+
+// Load data
+fetch('dashboard_data.json')
+  .then(r => r.json())
+  .then(data => {
+    DATA = data;
+    init();
+  })
+  .catch(e => {
+    document.querySelector('.container').innerHTML = '<div class="panel" style="margin-top:20px;"><div class="no-data">데이터 로드 실패: ' + e.message + '<br>dashboard_data.json 파일이 같은 폴더에 있는지 확인하세요.</div></div>';
+  });
+
+function init() {
+  renderStats();
+  renderCalendar();
+  renderCharts();
+  populateFilters();
+  renderInventoryTable();
+}
+
+function renderStats() {
+  const plan = DATA.plan;
+  // Total items
+  const totalItems = plan.length;
+  // Total production in March
+  let totalQty = 0;
+  let marchDates = new Set();
+  plan.forEach(p => {
+    Object.keys(p.schedule).forEach(d => {
+      if (d.startsWith('3/')) {
+        totalQty += p.schedule[d];
+        marchDates.add(d);
+      }
+    });
+  });
+  // Categories
+  const categories = new Set(plan.map(p => p.category));
+  // Need production count
+  let needCount = 0;
+  Object.values(DATA.inventory).forEach(inv => {
+    if (inv.review === '생산필요') needCount++;
+  });
+
+  document.getElementById('statsRow').innerHTML = `
+    <div class="stat-card blue">
+      <div class="label">총 생산 품목</div>
+      <div class="value">${totalItems}</div>
+      <div class="sub">3월 생산계획 등록 품목</div>
+    </div>
+    <div class="stat-card green">
+      <div class="label">3월 총 생산량</div>
+      <div class="value">${totalQty.toLocaleString()}</div>
+      <div class="sub">전체 계획 수량</div>
+    </div>
+    <div class="stat-card orange">
+      <div class="label">생산 예정일</div>
+      <div class="value">${marchDates.size}</div>
+      <div class="sub">3월 중 생산일</div>
+    </div>
+    <div class="stat-card red">
+      <div class="label">생산 필요</div>
+      <div class="value">${needCount}</div>
+      <div class="sub">재고 부족 품목</div>
+    </div>
+    <div class="stat-card purple">
+      <div class="label">카테고리</div>
+      <div class="value">${categories.size}</div>
+      <div class="sub">${[...categories].join(', ')}</div>
+    </div>
+  `;
+}
+
+function renderCalendar() {
+  const grid = document.getElementById('calGrid');
+  document.getElementById('calTitle').textContent = `${currentYear}년 ${currentMonth + 1}월`;
+
+  const firstDay = new Date(currentYear, currentMonth, 1).getDay();
+  const daysInMonth = new Date(currentYear, currentMonth + 1, 0).getDate();
+
+  // Collect production dates
+  const prodDates = new Set();
+  if (DATA) {
+    DATA.plan.forEach(p => {
+      Object.keys(p.schedule).forEach(d => {
+        const m = parseInt(d.split('/')[0]);
+        const dd = parseInt(d.split('/')[1]);
+        if (m === currentMonth + 1) prodDates.add(dd);
+      });
+    });
+  }
+
+  const today = new Date();
+  const dayNames = ['일', '월', '화', '수', '목', '금', '토'];
+  let html = dayNames.map((n, i) => `<div class="cal-day-name" style="${i===0?'color:#c62828':i===6?'color:#1565c0':''}">${n}</div>`).join('');
+
+  for (let i = 0; i < firstDay; i++) html += '<div class="cal-day empty"></div>';
+
+  for (let d = 1; d <= daysInMonth; d++) {
+    const dow = new Date(currentYear, currentMonth, d).getDay();
+    const isToday = today.getFullYear() === currentYear && today.getMonth() === currentMonth && today.getDate() === d;
+    const isSelected = selectedDate && selectedDate.getFullYear() === currentYear && selectedDate.getMonth() === currentMonth && selectedDate.getDate() === d;
+    const hasProd = prodDates.has(d);
+    let cls = 'cal-day';
+    if (isToday) cls += ' today';
+    if (isSelected) cls += ' selected';
+    if (hasProd) cls += ' has-production';
+    if (dow === 0) cls += ' sunday';
+    if (dow === 6) cls += ' saturday';
+    html += `<div class="${cls}" onclick="selectDate(${d})">${d}</div>`;
+  }
+  grid.innerHTML = html;
+}
+
+function changeMonth(delta) {
+  currentMonth += delta;
+  if (currentMonth > 11) { currentMonth = 0; currentYear++; }
+  if (currentMonth < 0) { currentMonth = 11; currentYear--; }
+  renderCalendar();
+}
+
+function selectDate(day) {
+  selectedDate = new Date(currentYear, currentMonth, day);
+  renderCalendar();
+  updateSelectedDateInfo();
+  renderDailyTable();
+  renderOrderPreview();
+  // 월/일 드롭다운 동기화
+  const mSel = document.getElementById('filterMonth');
+  const dSel = document.getElementById('filterDay');
+  if (mSel) { mSel.value = selectedDate.getMonth() + 1; updateDayOptions(); }
+  if (dSel) { dSel.value = selectedDate.getDate(); }
+}
+
+function getDateKey(date) {
+  const m = date.getMonth() + 1;
+  const d = date.getDate();
+  const dayNames = ['일', '월', '화', '수', '목', '금', '토'];
+  const dow = dayNames[date.getDay()];
+  // Match against plan date columns
+  const prefix = `${m}/${d.toString().padStart(2,'0')}(${dow})`;
+  // Also try without padding
+  const prefix2 = `${m}/${d}(${dow})`;
+  // Find matching key in plan data
+  for (const p of DATA.plan) {
+    for (const k of Object.keys(p.schedule)) {
+      if (k === prefix || k === prefix2) return k;
+    }
+  }
+  return prefix2;
+}
+
+function getItemsForDate(dateKey) {
+  return DATA.plan.filter(p => p.schedule[dateKey] && p.schedule[dateKey] > 0).map(p => ({
+    ...p,
+    qty: p.schedule[dateKey]
+  }));
+}
+
+function updateSelectedDateInfo() {
+  const info = document.getElementById('selectedDateInfo');
+  if (!selectedDate) { info.style.display = 'none'; return; }
+  const dk = getDateKey(selectedDate);
+  const items = getItemsForDate(dk);
+  const totalQty = items.reduce((s, i) => s + i.qty, 0);
+  info.style.display = 'block';
+  info.innerHTML = `<strong>${selectedDate.getMonth()+1}/${selectedDate.getDate()} 생산계획</strong><br>
+    품목: ${items.length}개<br>총 수량: ${totalQty.toLocaleString()}`;
+}
+
+function switchTab(tab) {
+  document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+  document.querySelector(`.tab[data-tab="${tab}"]`).classList.add('active');
+  ['overview','daily','order','summary','inventory'].forEach(t => {
+    document.getElementById('tab-'+t).style.display = t === tab ? 'block' : 'none';
+  });
+  if (tab === 'daily') renderDailyTable();
+  if (tab === 'order') renderOrderPreview();
+  if (tab === 'summary') renderSummaryTable();
+  if (tab === 'inventory') renderInventoryTable();
+}
+
+function populateFilters() {
+  const cats = [...new Set(DATA.plan.map(p => p.category))].filter(c => c);
+  const depts = [...new Set(DATA.plan.map(p => p.department))].filter(d => d && d !== 'nan' && d !== '0');
+  const catSel = document.getElementById('filterCategory');
+  cats.forEach(c => { const o = document.createElement('option'); o.value = c; o.textContent = c; catSel.appendChild(o); });
+  const deptSel = document.getElementById('filterDept');
+  depts.forEach(d => { const o = document.createElement('option'); o.value = d; o.textContent = d; deptSel.appendChild(o); });
+
+  // 생산지시서 카테고리 드롭다운
+  const orderCatSel = document.getElementById('orderCategory');
+  cats.forEach(c => { const o = document.createElement('option'); o.value = c; o.textContent = c; orderCatSel.appendChild(o); });
+
+  // 일 드롭다운 초기화
+  updateDayOptions();
+  updateOrderDayOptions();
+  updateSummaryDayOptions();
+}
+
+function updateDayOptions() {
+  const monthSel = document.getElementById('filterMonth');
+  const daySel = document.getElementById('filterDay');
+  const m = parseInt(monthSel.value);
+  daySel.innerHTML = '<option value="">일</option>';
+  if (!m) return;
+  // 해당 월에 생산계획이 있는 일자만 표시
+  const prefix = m + '/';
+  const days = new Set();
+  DATA.plan.forEach(p => {
+    Object.keys(p.schedule).forEach(d => {
+      if (d.startsWith(prefix)) {
+        const day = parseInt(d.split('/')[1]);
+        days.add(day);
+      }
+    });
+  });
+  [...days].sort((a, b) => a - b).forEach(d => {
+    const o = document.createElement('option');
+    o.value = d;
+    o.textContent = d + '일';
+    daySel.appendChild(o);
+  });
+}
+
+function onMonthDayChange() {
+  const m = document.getElementById('filterMonth').value;
+  const d = document.getElementById('filterDay').value;
+  if (!m) { updateDayOptions(); selectedDate = null; renderDailyTable(); return; }
+  // 월 변경 시 일 옵션 갱신
+  updateDayOptions();
+  if (!d) { selectedDate = null; renderDailyTable(); return; }
+  const monthIdx = parseInt(m) - 1;
+  selectedDate = new Date(currentYear, monthIdx, parseInt(d));
+  currentMonth = monthIdx;
+  renderCalendar();
+  updateSelectedDateInfo();
+  renderDailyTable();
+  renderOrderPreview();
+}
+
+function resetDailyFilter() {
+  document.getElementById('filterMonth').value = '3';
+  document.getElementById('filterDay').value = '';
+  updateDayOptions();
+  document.getElementById('filterCategory').value = '';
+  document.getElementById('filterDept').value = '';
+  document.getElementById('filterSearch').value = '';
+  selectedDate = null;
+  renderCalendar();
+  renderDailyTable();
+}
+
+function renderDailyTable() {
+  const body = document.getElementById('dailyBody');
+  const title = document.getElementById('dailyTitle');
+  if (!selectedDate) {
+    title.textContent = '캘린더에서 날짜를 선택하세요';
+    body.innerHTML = '<tr><td colspan="9" class="no-data">날짜를 선택하면 해당일 생산 계획이 표시됩니다.</td></tr>';
+    return;
+  }
+  const dk = getDateKey(selectedDate);
+  title.textContent = `${selectedDate.getMonth()+1}월 ${selectedDate.getDate()}일 생산계획`;
+  let items = getItemsForDate(dk);
+
+  const catFilter = document.getElementById('filterCategory').value;
+  const deptFilter = document.getElementById('filterDept').value;
+  const searchFilter = document.getElementById('filterSearch').value.toLowerCase();
+
+  if (catFilter) items = items.filter(i => i.category === catFilter);
+  if (deptFilter) items = items.filter(i => i.department === deptFilter);
+  if (searchFilter) items = items.filter(i => i.product_code.toLowerCase().includes(searchFilter) || i.product_name.toLowerCase().includes(searchFilter));
+
+  if (items.length === 0) {
+    body.innerHTML = '<tr><td colspan="9" class="no-data">해당 날짜에 생산 계획이 없습니다.</td></tr>';
+    return;
+  }
+
+  body.innerHTML = items.map(item => {
+    const inv = DATA.inventory[item.product_code];
+    const review = inv ? inv.review : '';
+    const boxCount = item.box_quantity > 0 ? Math.ceil(item.qty / item.box_quantity) : '-';
+    return `<tr>
+      <td>${item.department || '-'}</td>
+      <td>${item.category}</td>
+      <td><strong>${item.product_code}</strong></td>
+      <td>${item.product_name}</td>
+      <td>${item.box_type || '-'}</td>
+      <td class="qty">${item.box_quantity || '-'}</td>
+      <td class="qty">${item.qty.toLocaleString()}</td>
+      <td class="qty">${boxCount}</td>
+      <td><span class="badge ${review === '생산필요' ? 'need' : 'ok'}">${review || '-'}</span></td>
+    </tr>`;
+  }).join('');
+}
+
+function updateOrderDayOptions() {
+  const monthSel = document.getElementById('orderMonth');
+  const daySel = document.getElementById('orderDay');
+  const m = parseInt(monthSel.value);
+  const prevDay = daySel.value;
+  daySel.innerHTML = '<option value="">일</option>';
+  if (!m) return;
+  const prefix = m + '/';
+  const days = new Set();
+  DATA.plan.forEach(p => {
+    Object.keys(p.schedule).forEach(d => {
+      if (d.startsWith(prefix)) days.add(parseInt(d.split('/')[1]));
+    });
+  });
+  [...days].sort((a, b) => a - b).forEach(d => {
+    const o = document.createElement('option');
+    o.value = d;
+    o.textContent = d + '일';
+    daySel.appendChild(o);
+  });
+  if (prevDay && days.has(parseInt(prevDay))) daySel.value = prevDay;
+}
+
+function onOrderMonthDayChange() {
+  updateOrderDayOptions();
+  const m = document.getElementById('orderMonth').value;
+  const d = document.getElementById('orderDay').value;
+  if (m && d) {
+    selectedDate = new Date(currentYear, parseInt(m) - 1, parseInt(d));
+    currentMonth = parseInt(m) - 1;
+    renderCalendar();
+    updateSelectedDateInfo();
+    // 일별 생산계획 탭 동기화
+    document.getElementById('filterMonth').value = m;
+    updateDayOptions();
+    document.getElementById('filterDay').value = d;
+  }
+  renderOrderPreview();
+}
+
+function resetOrderFilter() {
+  document.getElementById('orderMonth').value = '3';
+  document.getElementById('orderDay').value = '';
+  document.getElementById('orderCategory').value = '';
+  document.getElementById('orderSearch').value = '';
+  updateOrderDayOptions();
+  renderOrderPreview();
+}
+
+function renderOrderPreview() {
+  const container = document.getElementById('orderContent');
+
+  // 생산지시서 탭 자체 날짜 확인
+  const om = document.getElementById('orderMonth').value;
+  const od = document.getElementById('orderDay').value;
+  if (om && od) {
+    selectedDate = new Date(currentYear, parseInt(om) - 1, parseInt(od));
+  }
+
+  if (!selectedDate) {
+    container.innerHTML = '<div class="no-data">월/일을 선택하면 해당 일자의 생산지시서가 생성됩니다.</div>';
+    return;
+  }
+  const dk = getDateKey(selectedDate);
+  let items = getItemsForDate(dk);
+
+  // 카테고리 필터
+  const catVal = document.getElementById('orderCategory').value;
+  if (catVal) {
+    items = items.filter(it => it.category === catVal);
+  }
+  // 품번 검색 필터
+  const searchVal = (document.getElementById('orderSearch').value || '').trim().toUpperCase();
+  if (searchVal) {
+    items = items.filter(it => it.product_code.toUpperCase().includes(searchVal) || it.product_name.toUpperCase().includes(searchVal));
+  }
+
+  if (items.length === 0) {
+    container.innerHTML = '<div class="no-data">해당 조건에 맞는 생산 계획이 없습니다.</div>';
+    return;
+  }
+
+  const dateStr = `${selectedDate.getFullYear()}-${String(selectedDate.getMonth()+1).padStart(2,'0')}-${String(selectedDate.getDate()).padStart(2,'0')}`;
+  const dayNames = ['일','월','화','수','목','금','토'];
+
+  // === 1. 생산 계획 테이블 ===
+  let html = `<div class="order-preview" id="orderPreviewPrint">
+    <h2>생 산 지 시 서</h2>
+    <div class="order-meta">
+      생산일자: ${dateStr} (${dayNames[selectedDate.getDay()]}) | 문서번호: PO-${dateStr.replace(/-/g,'')} | 발행일: ${new Date().toISOString().split('T')[0]}
+    </div>
+
+    <h4 style="margin:15px 0 10px;color:#1a237e;">1. 생산 계획</h4>
+    <table class="order-table">
+      <thead><tr><th>No</th><th>부서</th><th>품번</th><th>품명</th><th>박스종류</th><th>입수량</th><th>생산수량</th><th>박스수</th></tr></thead>
+      <tbody>`;
+
+  let totalQty = 0;
+  items.forEach((item, idx) => {
+    const boxCount = item.box_quantity > 0 ? Math.ceil(item.qty / item.box_quantity) : '-';
+    totalQty += item.qty;
+    html += `<tr>
+      <td style="text-align:center">${idx+1}</td>
+      <td>${item.department || '-'}</td>
+      <td>${item.product_code}</td>
+      <td>${item.product_name}</td>
+      <td>${item.box_type || '-'}</td>
+      <td class="num">${item.box_quantity || '-'}</td>
+      <td class="num">${item.qty.toLocaleString()}</td>
+      <td class="num">${boxCount}</td>
+    </tr>`;
+  });
+
+  html += `</tbody><tfoot><tr><td colspan="6" style="text-align:right;font-weight:700;">합계</td><td class="num" style="font-weight:700;">${totalQty.toLocaleString()}</td><td></td></tr></tfoot></table>`;
+
+  // === 2. BOM 기준 소요량 (모품목 → 자품목 계층 구조) ===
+  let hasAnyBom = false;
+  let bomHtml = '';
+  let bomNo = 0;
+
+  items.forEach(item => {
+    const bom = DATA.bom[item.product_code];
+    if (!bom || bom.materials.length === 0) return;
+    hasAnyBom = true;
+    bomNo++;
+
+    // 모품목 헤더 행
+    bomHtml += `<tr style="background:#e8eaf6;font-weight:700;">
+      <td style="text-align:center">${bomNo}</td>
+      <td colspan="2" style="color:#1a237e;">[모품목] ${item.product_code}</td>
+      <td>${item.product_name}</td>
+      <td style="text-align:center">${bom.parent_unit}</td>
+      <td class="num">${item.qty.toLocaleString()}</td>
+      <td></td>
+      <td></td>
+      <td></td>
+      <td></td>
+    </tr>`;
+
+    // 자품목 행
+    const ms = DATA.material_stock || {};
+    bom.materials.forEach((mat, mi) => {
+      const reqQty = mat.required_qty * item.qty;
+      const stock = ms[mat.child_code] ? ms[mat.child_code].total_stock : 0;
+      const diff = stock - reqQty;
+      const diffColor = diff >= 0 ? '#2e7d32' : '#c62828';
+      const diffLabel = diff >= 0 ? '여유' : '부족';
+      bomHtml += `<tr>
+        <td></td>
+        <td style="text-align:center;color:#666;padding-left:20px;">${mi+1}</td>
+        <td style="color:#555;">${mat.child_code}</td>
+        <td style="padding-left:20px;">${mat.child_name}</td>
+        <td style="text-align:center">${mat.child_unit}</td>
+        <td class="num">${mat.required_qty}</td>
+        <td class="num">${item.qty.toLocaleString()}</td>
+        <td class="num" style="font-weight:700;color:#c62828;">${reqQty.toLocaleString(undefined, {maximumFractionDigits:2})}</td>
+        <td class="num">${stock.toLocaleString(undefined, {maximumFractionDigits:2})}</td>
+        <td class="num" style="font-weight:700;color:${diffColor};">${diff >= 0 ? '+' : ''}${diff.toLocaleString(undefined, {maximumFractionDigits:2})} <span style="font-size:10px;">(${diffLabel})</span></td>
+      </tr>`;
+    });
+  });
+
+  if (hasAnyBom) {
+    html += `<h4 style="margin:25px 0 10px;color:#1a237e;">2. BOM 기준 소요량 (BOM 소요량 × 생산수량)</h4>
+    <table class="order-table">
+      <thead><tr>
+        <th>No</th><th>순번</th><th>품번</th><th>품명</th><th>단위</th>
+        <th>BOM 소요량</th><th>생산수량</th><th style="color:#c62828;">필요수량</th><th>현재고</th><th>과부족</th>
+      </tr></thead>
+      <tbody>${bomHtml}</tbody>
+    </table>`;
+  } else {
+    html += `<h4 style="margin:25px 0 10px;color:#999;">2. BOM 기준 소요량</h4>
+    <p style="color:#999;font-size:13px;">해당 품목의 BOM 데이터가 없습니다.</p>`;
+  }
+
+  html += `<div style="margin-top:30px;display:flex;justify-content:space-between;padding-top:20px;border-top:1px solid #ddd;">
+    <div style="text-align:center;width:30%;"><div style="border-top:1px solid #333;padding-top:5px;margin-top:40px;">작성자</div></div>
+    <div style="text-align:center;width:30%;"><div style="border-top:1px solid #333;padding-top:5px;margin-top:40px;">검토자</div></div>
+    <div style="text-align:center;width:30%;"><div style="border-top:1px solid #333;padding-top:5px;margin-top:40px;">승인자</div></div>
+  </div></div>`;
+
+  container.innerHTML = html;
+}
+
+function downloadOrderExcel() {
+  if (!selectedDate) { alert('날짜를 선택해주세요.'); return; }
+  const dk = getDateKey(selectedDate);
+  const items = getItemsForDate(dk);
+  if (items.length === 0) { alert('해당 날짜에 생산 계획이 없습니다.'); return; }
+
+  const dateStr = `${selectedDate.getFullYear()}-${String(selectedDate.getMonth()+1).padStart(2,'0')}-${String(selectedDate.getDate()).padStart(2,'0')}`;
+
+  // Sheet 1: Production Plan
+  const planRows = [['No','부서','품번','품명','박스종류','입수량','생산수량','박스수']];
+  items.forEach((item, idx) => {
+    const boxCount = item.box_quantity > 0 ? Math.ceil(item.qty / item.box_quantity) : '';
+    planRows.push([idx+1, item.department, item.product_code, item.product_name, item.box_type, item.box_quantity || '', item.qty, boxCount]);
+  });
+
+  // Sheet 2: Material Requirements
+  let materialReqs = {};
+  items.forEach(item => {
+    const bom = DATA.bom[item.product_code];
+    if (bom) {
+      bom.materials.forEach(mat => {
+        const key = mat.child_code;
+        const reqQty = mat.required_qty * item.qty;
+        if (!materialReqs[key]) {
+          materialReqs[key] = { code: mat.child_code, name: mat.child_name, unit: mat.child_unit, totalQty: 0, details: [] };
+        }
+        materialReqs[key].totalQty += reqQty;
+        materialReqs[key].details.push({ parent: item.product_code, parentName: item.product_name, prodQty: item.qty, bomQty: mat.required_qty, reqQty: reqQty });
+      });
+    }
+  });
+
+  const matRows = [['No','자재코드','자재명','단위','총 소요량','제품코드','제품명','BOM소요량','생산수량','필요량']];
+  let idx = 1;
+  Object.values(materialReqs).sort((a,b) => b.totalQty - a.totalQty).forEach(mat => {
+    mat.details.forEach((d, di) => {
+      matRows.push([di === 0 ? idx : '', di === 0 ? mat.code : '', di === 0 ? mat.name : '', di === 0 ? mat.unit : '', di === 0 ? mat.totalQty : '', d.parent, d.parentName, d.bomQty, d.prodQty, d.reqQty]);
+    });
+    idx++;
+  });
+
+  const wb = XLSX.utils.book_new();
+  const ws1 = XLSX.utils.aoa_to_sheet(planRows);
+  const ws2 = XLSX.utils.aoa_to_sheet(matRows);
+  XLSX.utils.book_append_sheet(wb, ws1, '생산계획');
+  XLSX.utils.book_append_sheet(wb, ws2, '원부자재소요량');
+  XLSX.writeFile(wb, `생산지시서_${dateStr}.xlsx`);
+}
+
+function getItemType(code) {
+  if (!code) return '기타';
+  const prefix = code.charAt(0).toUpperCase();
+  if (prefix === 'G') return '완제품';
+  if (prefix === 'A') return '원자재';
+  if (prefix === 'E') return '반제품';
+  if (prefix === 'B') return '부자재';
+  if (prefix === 'C') return '물류박스';
+  return '기타';
+}
+
+function getTypeBadgeColor(type) {
+  const colors = { '완제품':'#1565c0', '원자재':'#e65100', '반제품':'#6a1b9a', '부자재':'#2e7d32', '물류박스':'#00838f', '기타':'#757575' };
+  return colors[type] || '#757575';
+}
+
+function resetInvFilter() {
+  document.getElementById('invType').value = '';
+  document.getElementById('invFilter').value = '';
+  document.getElementById('invSearch').value = '';
+  renderInventoryTable();
+}
+
+// === 생산지시서_요약 ===
+function updateSummaryDayOptions() {
+  const monthSel = document.getElementById('summaryMonth');
+  const daySel = document.getElementById('summaryDay');
+  const m = parseInt(monthSel.value);
+  const prevDay = daySel.value;
+  daySel.innerHTML = '<option value="">일</option>';
+  if (!m) return;
+  const prefix = m + '/';
+  const days = new Set();
+  DATA.plan.forEach(p => {
+    Object.keys(p.schedule).forEach(d => {
+      if (d.startsWith(prefix)) days.add(parseInt(d.split('/')[1]));
+    });
+  });
+  [...days].sort((a, b) => a - b).forEach(d => {
+    const o = document.createElement('option');
+    o.value = d;
+    o.textContent = d + '일';
+    daySel.appendChild(o);
+  });
+  if (prevDay && days.has(parseInt(prevDay))) daySel.value = prevDay;
+}
+
+function onSummaryMonthDayChange() {
+  updateSummaryDayOptions();
+  renderSummaryTable();
+}
+
+function resetSummaryFilter() {
+  document.getElementById('summaryMonth').value = '3';
+  document.getElementById('summaryDay').value = '';
+  document.getElementById('summarySearch').value = '';
+  updateSummaryDayOptions();
+  renderSummaryTable();
+}
+
+function getProductImageUrl(code) {
+  const b64Map = DATA.product_images_b64 || {};
+  if (b64Map[code]) {
+    return `<img src="data:image/png;base64,${b64Map[code]}" alt="${code}" style="width:60px;height:60px;object-fit:contain;border-radius:6px;background:#f5f5f5;">`;
+  }
+  const colors = { 'G':'#1565c0','E':'#6a1b9a','A':'#e65100','B':'#2e7d32','C':'#00838f' };
+  const prefix = code.charAt(0).toUpperCase();
+  const color = colors[prefix] || '#757575';
+  return `<div style="width:60px;height:60px;border-radius:6px;background:${color};color:#fff;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;line-height:1.2;text-align:center;">${code}</div>`;
+}
+
+function renderSummaryTable() {
+  const body = document.getElementById('summaryBody');
+  const title = document.getElementById('summaryTitle');
+  const m = document.getElementById('summaryMonth').value;
+  const d = document.getElementById('summaryDay').value;
+  const searchVal = (document.getElementById('summarySearch').value || '').trim().toUpperCase();
+
+  if (!m || !d) {
+    title.textContent = '생산지시서 요약 - 날짜를 선택하세요';
+    body.innerHTML = '<tr><td colspan="9" class="no-data">월/일을 선택하면 요약 정보가 표시됩니다.</td></tr>';
+    return;
+  }
+
+  const selDate = new Date(currentYear, parseInt(m) - 1, parseInt(d));
+  const dk = getDateKey(selDate);
+  let items = getItemsForDate(dk);
+
+  if (searchVal) {
+    items = items.filter(it => it.product_code.toUpperCase().includes(searchVal) || it.product_name.toUpperCase().includes(searchVal));
+  }
+
+  const dayNames = ['일','월','화','수','목','금','토'];
+  title.textContent = `생산지시서 요약 - ${m}월 ${d}일 (${dayNames[selDate.getDay()]})`;
+
+  if (items.length === 0) {
+    body.innerHTML = '<tr><td colspan="9" class="no-data">해당 조건에 맞는 생산 계획이 없습니다.</td></tr>';
+    return;
+  }
+
+  const pi = DATA.product_info || {};
+  let totalQty = 0;
+  let totalBox = 0;
+  let totalPallet = 0;
+
+  let rows = items.map((item, idx) => {
+    const info = pi[item.product_code] || {};
+    const boxQty = info.box_qty || item.box_quantity || 0;
+    const palletQty = info.pallet_qty || 0;
+    const boxCount = boxQty > 0 ? Math.ceil(item.qty / boxQty) : 0;
+    const palletCount = (palletQty > 0 && boxCount > 0) ? Math.ceil(boxCount / palletQty) : 0;
+    totalQty += item.qty;
+    totalBox += boxCount;
+    totalPallet += palletCount;
+
+    return `<tr>
+      <td style="text-align:center;vertical-align:middle;">${getProductImageUrl(item.product_code)}</td>
+      <td>${item.department || '-'}</td>
+      <td><strong>${item.product_code}</strong></td>
+      <td>${item.product_name}</td>
+      <td class="num">${boxQty || '-'}</td>
+      <td class="num">${palletQty || '-'}</td>
+      <td class="num" style="font-weight:700;color:#1565c0;">${item.qty.toLocaleString()}</td>
+      <td class="num">${boxCount || '-'}</td>
+      <td class="num">${palletCount || '-'}</td>
+    </tr>`;
+  }).join('');
+
+  rows += `<tr style="background:#e8eaf6;font-weight:700;">
+    <td colspan="6" style="text-align:right;">합계</td>
+    <td class="num" style="color:#1565c0;">${totalQty.toLocaleString()}</td>
+    <td class="num">${totalBox.toLocaleString()}</td>
+    <td class="num">${totalPallet.toLocaleString()}</td>
+  </tr>`;
+
+  body.innerHTML = rows;
+}
+
+function downloadSummaryExcel() {
+  const m = document.getElementById('summaryMonth').value;
+  const d = document.getElementById('summaryDay').value;
+  if (!m || !d) { alert('날짜를 선택해주세요.'); return; }
+
+  const selDate = new Date(currentYear, parseInt(m) - 1, parseInt(d));
+  const dk = getDateKey(selDate);
+  const items = getItemsForDate(dk);
+  const pi = DATA.product_info || {};
+  const dateStr = `${currentYear}-${m.padStart(2,'0')}-${d.padStart(2,'0')}`;
+
+  let csv = '\uFEFF부서,품번,품명,입수량,파렛트적재량,생산수량,박스수,파렛트수\n';
+  items.forEach(item => {
+    const info = pi[item.product_code] || {};
+    const boxQty = info.box_qty || item.box_quantity || 0;
+    const palletQty = info.pallet_qty || 0;
+    const boxCount = boxQty > 0 ? Math.ceil(item.qty / boxQty) : 0;
+    const palletCount = (palletQty > 0 && boxCount > 0) ? Math.ceil(boxCount / palletQty) : 0;
+    csv += `${item.department || ''},${item.product_code},"${item.product_name}",${boxQty},${palletQty},${item.qty},${boxCount},${palletCount}\n`;
+  });
+
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `생산지시서_요약_${dateStr}.csv`;
+  a.click();
+}
+
+function renderInventoryTable() {
+  const body = document.getElementById('invBody');
+  const search = document.getElementById('invSearch').value.toLowerCase();
+  const filter = document.getElementById('invFilter').value;
+  const typeFilter = document.getElementById('invType').value;
+
+  // 완제품 재고 (기존 inventory)
+  let allItems = Object.entries(DATA.inventory).map(([code, inv]) => ({
+    code,
+    name: inv.product_name,
+    type: getItemType(code),
+    own_stock: inv.own_stock,
+    songrim_stock: inv.songrim_stock,
+    rocket_stock: inv.rocket_stock,
+    fresh_stock: inv.fresh_stock,
+    parcel_stock: inv.parcel_stock,
+    total_stock: inv.total_stock,
+    review: inv.review,
+    planned_production: inv.planned_production
+  }));
+
+  // 원부자재 재고 (material_stock) 추가
+  const ms = DATA.material_stock || {};
+  Object.entries(ms).forEach(([code, mat]) => {
+    // inventory에 이미 있는 품번은 제외
+    if (DATA.inventory[code]) return;
+    allItems.push({
+      code,
+      name: mat.name,
+      type: getItemType(code),
+      own_stock: mat.total_stock,
+      songrim_stock: 0,
+      rocket_stock: 0,
+      fresh_stock: 0,
+      parcel_stock: 0,
+      total_stock: mat.total_stock,
+      review: mat.total_stock > 0 ? '재고보유' : '재고없음',
+      planned_production: 0
+    });
+  });
+
+  // 필터 적용
+  if (typeFilter) allItems = allItems.filter(it => it.type === typeFilter);
+  if (search) allItems = allItems.filter(it => it.code.toLowerCase().includes(search) || it.name.toLowerCase().includes(search));
+  if (filter) allItems = allItems.filter(it => it.review === filter);
+
+  // 구분별 정렬: 완제품 > 반제품 > 원자재 > 부자재 > 물류박스 > 기타
+  const typeOrder = { '완제품':0, '반제품':1, '원자재':2, '부자재':3, '물류박스':4, '기타':5 };
+  allItems.sort((a, b) => (typeOrder[a.type] ?? 9) - (typeOrder[b.type] ?? 9));
+
+  body.innerHTML = allItems.map(it => `<tr>
+    <td><span style="display:inline-block;padding:2px 8px;border-radius:4px;font-size:11px;font-weight:600;color:#fff;background:${getTypeBadgeColor(it.type)};">${it.type}</span></td>
+    <td><strong>${it.code}</strong></td>
+    <td>${it.name}</td>
+    <td class="qty">${it.own_stock.toLocaleString()}</td>
+    <td class="qty">${it.songrim_stock.toLocaleString()}</td>
+    <td class="qty">${it.rocket_stock.toLocaleString()}</td>
+    <td class="qty">${it.fresh_stock.toLocaleString()}</td>
+    <td class="qty">${it.parcel_stock.toLocaleString()}</td>
+    <td class="qty" style="font-weight:700;">${it.total_stock.toLocaleString()}</td>
+    <td><span class="badge ${it.review === '생산필요' ? 'need' : 'ok'}">${it.review || '-'}</span></td>
+    <td class="qty">${it.planned_production ? it.planned_production.toLocaleString() : '-'}</td>
+  </tr>`).join('');
+}
+
+function renderCharts() {
+  // 1. Category chart
+  const catData = {};
+  DATA.plan.forEach(p => {
+    const cat = p.category || '기타';
+    if (!catData[cat]) catData[cat] = 0;
+    Object.keys(p.schedule).forEach(d => {
+      if (d.startsWith('3/')) catData[cat] += p.schedule[d];
+    });
+  });
+
+  const catColors = ['#1565c0','#2e7d32','#e65100','#6a1b9a','#c62828','#00838f','#4e342e','#37474f'];
+  charts.category = new Chart(document.getElementById('categoryChart'), {
+    type: 'doughnut',
+    data: {
+      labels: Object.keys(catData),
+      datasets: [{ data: Object.values(catData), backgroundColor: catColors, borderWidth: 2, borderColor: '#fff' }]
+    },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      plugins: { legend: { position: 'right', labels: { font: { size: 12 }, padding: 15 } } }
+    }
+  });
+
+  // 2. Daily production trend
+  const dailyData = {};
+  DATA.plan.forEach(p => {
+    Object.keys(p.schedule).forEach(d => {
+      if (d.startsWith('3/')) {
+        if (!dailyData[d]) dailyData[d] = 0;
+        dailyData[d] += p.schedule[d];
+      }
+    });
+  });
+
+  const sortedDays = Object.keys(dailyData).sort((a,b) => {
+    const da = parseInt(a.split('/')[1]);
+    const db = parseInt(b.split('/')[1]);
+    return da - db;
+  });
+
+  charts.daily = new Chart(document.getElementById('dailyChart'), {
+    type: 'bar',
+    data: {
+      labels: sortedDays,
+      datasets: [{
+        label: '일별 생산량',
+        data: sortedDays.map(d => dailyData[d]),
+        backgroundColor: sortedDays.map(d => {
+          const day = parseInt(d.split('/')[1]);
+          if (selectedDate && selectedDate.getDate() === day) return '#1a237e';
+          return '#90caf9';
+        }),
+        borderRadius: 4,
+      }]
+    },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      plugins: { legend: { display: false } },
+      scales: {
+        y: { beginAtZero: true, ticks: { callback: v => v.toLocaleString() } },
+        x: { ticks: { font: { size: 10 }, maxRotation: 45 } }
+      }
+    }
+  });
+
+  // 3. Product-level chart (top 15)
+  const prodData = {};
+  DATA.plan.forEach(p => {
+    const key = p.product_code;
+    if (!prodData[key]) prodData[key] = { name: p.product_name.substring(0,25), total: 0 };
+    Object.keys(p.schedule).forEach(d => {
+      if (d.startsWith('3/')) prodData[key].total += p.schedule[d];
+    });
+  });
+
+  const topProds = Object.entries(prodData).sort((a,b) => b[1].total - a[1].total).slice(0, 15);
+  charts.product = new Chart(document.getElementById('productChart'), {
+    type: 'bar',
+    data: {
+      labels: topProds.map(([k,v]) => `${k}\n${v.name}`),
+      datasets: [{
+        label: '3월 총 생산량',
+        data: topProds.map(([k,v]) => v.total),
+        backgroundColor: '#42a5f5',
+        borderRadius: 4,
+      }]
+    },
+    options: {
+      indexAxis: 'y',
+      responsive: true, maintainAspectRatio: false,
+      plugins: { legend: { display: false } },
+      scales: {
+        x: { beginAtZero: true, ticks: { callback: v => v.toLocaleString() } },
+        y: { ticks: { font: { size: 11 } } }
+      }
+    }
+  });
+}
+</script>
+</body>
+</html>
